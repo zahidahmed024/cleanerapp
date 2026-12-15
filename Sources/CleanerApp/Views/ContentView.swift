@@ -1,8 +1,10 @@
+import AppKit
 import CleanerCore
 import SwiftUI
 
 enum SidebarItem: Hashable {
     case smartScan
+    case diskSpace
     case category(ScanCategory)
 }
 
@@ -16,11 +18,15 @@ struct ContentView: View {
             switch selection ?? .smartScan {
             case .smartScan:
                 DashboardView(selection: $selection)
-            case .category(.duplicates):
-                DuplicateGroupsView()
+            case .diskSpace:
+                DiskSpaceView()
             case .category(let category):
-                CategoryListView(category: category)
-                    .id(category) // fresh sort and selection state per category
+                // .id gives each category fresh sort and selection state.
+                if category.isGrouped {
+                    GroupedItemsView(category: category).id(category)
+                } else {
+                    CategoryListView(category: category).id(category)
+                }
             }
         }
     }
@@ -28,12 +34,31 @@ struct ContentView: View {
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
+    @Environment(SpaceExplorer.self) private var explorer
     @Binding var selection: SidebarItem?
 
     var body: some View {
         List(selection: $selection) {
             Label("Smart Scan", systemImage: "sparkles")
                 .tag(SidebarItem.smartScan)
+            HStack {
+                Label {
+                    Text("Disk Space")
+                } icon: {
+                    Image(systemName: "internaldrive").foregroundStyle(.teal)
+                }
+                Spacer()
+                if explorer.phase == .scanning {
+                    ProgressView().controlSize(.mini)
+                } else if let root = explorer.root {
+                    Text(root.size.formattedBytes)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tag(SidebarItem.diskSpace)
+
             Section("Cleanup") {
                 ForEach(ScanCategory.allCases) { category in
                     SidebarRow(category: category, state: model.state(category))
@@ -42,6 +67,31 @@ struct SidebarView: View {
             }
         }
         .navigationSplitViewColumnWidth(min: 210, ideal: 230)
+        .safeAreaInset(edge: .bottom) { VersionFooter() }
+    }
+}
+
+/// App name and version, pinned to the bottom of the sidebar.
+private struct VersionFooter: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Cleaner")
+                    .font(.caption.weight(.semibold))
+                Text("Version \(AppVersion.version) (\(AppVersion.build))")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .textSelection(.enabled)
+        .help("Cleaner version \(AppVersion.version), build \(AppVersion.build)")
     }
 }
 

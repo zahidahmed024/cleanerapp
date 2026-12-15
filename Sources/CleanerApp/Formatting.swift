@@ -19,6 +19,7 @@ extension ScanCategory {
     var tint: Color {
         switch self {
         case .systemJunk: .blue
+        case .appLeftovers: .pink
         case .largeOld: .orange
         case .duplicates: .purple
         case .developerJunk: .green

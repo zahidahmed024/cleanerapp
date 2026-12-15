@@ -8,7 +8,7 @@ public struct ScanSettings: Codable, Sendable, Equatable {
     public var duplicateMinimumKB: Int = 1_000
     public var systemJunkMinimumKB: Int = 500
     public var duplicateFolders: [String] = []
-    /// Folders searched for node_modules.
+    /// Folders searched for node_modules and project build folders such as .next.
     public var projectFolders: [String] = []
 
     public init() {}
@@ -36,6 +36,8 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         switch category {
         case .systemJunk:
             SystemJunkScanner(home: home, minimumSize: Int64(systemJunkMinimumKB) * 1_000)
+        case .appLeftovers:
+            AppLeftoversScanner(home: home)
         case .largeOld:
             LargeOldFilesScanner(
                 home: home,

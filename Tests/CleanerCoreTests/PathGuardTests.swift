@@ -98,6 +98,19 @@ import Testing
         #expect(throws: PathGuard.Violation.self) { try pathGuard.validate(fixture.url("root/My.photoslibrary")) }
     }
 
+    @Test func unlockingOpensOnlyTheNamedProtectedLocation() throws {
+        let fixture = try Fixture()
+        let home = try fixture.dir("home")
+        let support = try fixture.file("home/Library/Application Support/com.gone.app/db", bytes: 10)
+        let keychain = try fixture.file("home/Library/Keychains/login.keychain-db", bytes: 10)
+        let locked = PathGuard(allowedRoots: [home], home: home)
+        let unlocked = PathGuard(allowedRoots: [home], home: home, unlocking: ["Library/Application Support"])
+
+        #expect(throws: PathGuard.Violation.self) { try locked.validate(support) }
+        #expect(throws: Never.self) { try unlocked.validate(support) }
+        #expect(throws: PathGuard.Violation.self) { try unlocked.validate(keychain) }
+    }
+
     @Test func rejectsMissingItem() throws {
         let fixture = try Fixture()
         try fixture.dir("root")

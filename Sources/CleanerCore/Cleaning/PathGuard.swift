@@ -47,14 +47,19 @@ public struct PathGuard: Sendable, Equatable {
         "Movies", "Music", "Applications", "Developer", "Public",
     ]
 
+    /// - Parameter unlocking: entries of the protected home list (for example "Library/Containers")
+    ///   that this guard may clean inside. Only for categories that must reach them, such as App Leftovers.
     public init(
         allowedRoots: [URL],
         excluding excluded: [URL] = [],
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        unlocking: [String] = []
     ) {
         self.allowedRoots = allowedRoots.map { Self.canonicalPath($0).lowercased() }
         self.excludedPaths = excluded.map { Self.canonicalPath($0).lowercased() }
-        let homePrefixes = Self.homeProtected.map { home.appendingPathComponent($0) }
+        let homePrefixes = Self.homeProtected
+            .filter { !unlocking.contains($0) }
+            .map { home.appendingPathComponent($0) }
         self.protectedPrefixes = (Self.systemProtected.map { URL(fileURLWithPath: $0) } + homePrefixes)
             .map { Self.canonicalPath($0).lowercased() }
         let exact = Self.homeExact.map { $0.isEmpty ? home : home.appendingPathComponent($0) }

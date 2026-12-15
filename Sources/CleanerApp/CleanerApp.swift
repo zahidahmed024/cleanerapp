@@ -5,11 +5,13 @@ import SwiftUI
 struct CleanerMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
+    @State private var explorer = SpaceExplorer()
 
     var body: some Scene {
         WindowGroup("Cleaner") {
             ContentView()
                 .environment(model)
+                .environment(explorer)
                 .frame(minWidth: 920, minHeight: 600)
         }
         .commands {

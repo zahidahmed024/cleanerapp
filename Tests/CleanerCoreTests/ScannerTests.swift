@@ -51,6 +51,106 @@ private func expectAllPassGuard(_ scanner: some CleanupScanner, _ result: ScanRe
         #expect(nodeModules.size >= 10_000) // includes the nested package
         expectAllPassGuard(scanner, result)
     }
+
+    @Test func findsProjectBuildFoldersOnlyNextToTheirProjectFile() async throws {
+        let fixture = try Fixture()
+        // Real projects: the marker file sits next to the build folder.
+        try fixture.file("home/code/shop/package.json", bytes: 100)
+        try fixture.file("home/code/shop/.next/cache/webpack.pack", bytes: 5_000)
+        try fixture.file("home/code/cli/Cargo.toml", bytes: 100)
+        try fixture.file("home/code/cli/target/debug/cli", bytes: 5_000)
+        try fixture.file("home/code/kit/Package.swift", bytes: 100)
+        try fixture.file("home/code/kit/.build/debug/kit", bytes: 5_000)
+        try fixture.file("home/code/mobile/pubspec.yaml", bytes: 100)
+        try fixture.file("home/code/mobile/build/app.apk", bytes: 5_000)
+        // Same names without a project file: your own folders, never listed.
+        try fixture.file("home/code/notes/.next/idea.txt", bytes: 5_000)
+        try fixture.file("home/code/archery/target/score.txt", bytes: 5_000)
+        try fixture.file("home/code/house/build/plan.pdf", bytes: 5_000)
+        // Hidden folders other than build folders are not searched.
+        try fixture.file("home/code/shop/.git/sub/package.json", bytes: 100)
+        try fixture.file("home/code/shop/.git/sub/.next/x", bytes: 5_000)
+        let home = fixture.url("home")
+        let scanner = DeveloperJunkScanner(home: home, projectRoots: [home.appendingPathComponent("code")])
+
+        let result = try await scanner.scan { _ in }
+
+        let found = Set(result.items.map { "\($0.url.deletingLastPathComponent().lastPathComponent)/\($0.name)" })
+        #expect(found == ["shop/.next", "cli/target", "kit/.build", "mobile/build"])
+        #expect(result.items.allSatisfy { !$0.isSelected })
+        #expect(result.items.first { $0.name == ".next" }?.label == "Next.js build · shop")
+        expectAllPassGuard(scanner, result)
+    }
+}
+
+@Suite struct AppLeftoversScannerTests {
+    @Test func listsDataOfDeletedAppsGroupedByVendor() async throws {
+        let fixture = try Fixture()
+        let library = "home/Library"
+        // Deleted app "com.gone.player": its data in several places.
+        try fixture.file("\(library)/Application Support/com.gone.player/db.sqlite", bytes: 6_000)
+        try fixture.file("\(library)/Containers/com.gone.player/Data/state", bytes: 4_000)
+        try fixture.file("\(library)/Group Containers/ABCDE12345.com.gone.shared/x", bytes: 2_000)
+        try fixture.file("\(library)/Preferences/com.gone.player.plist", bytes: 300)
+        try fixture.file("\(library)/Saved Application State/com.gone.player.savedState/w", bytes: 300)
+        // Installed app and its helper (same vendor): kept.
+        try fixture.file("\(library)/Application Support/com.here.editor/x", bytes: 1_000)
+        try fixture.file("\(library)/Caches/com.here.editor.helper/x", bytes: 1_000)
+        // Not a bundle ID, and Apple's own: never listed.
+        try fixture.file("\(library)/Application Support/MobileSync/Backup/x", bytes: 1_000)
+        try fixture.file("\(library)/Application Support/com.apple.sharedfilelist/x", bytes: 1_000)
+        try fixture.file("\(library)/Group Containers/243LU875E5.groups.com.apple.podcasts/x", bytes: 1_000)
+        try fixture.file("\(library)/Group Containers/group.is.workflow.shortcuts/x", bytes: 1_000) // Apple Shortcuts
+        // A tool cache that Developer Junk owns: not an app leftover.
+        try fixture.file("\(library)/Caches/org.swift.swiftpm/x", bytes: 1_000)
+        // Launch agents: one whose program is gone, one that still works.
+        try writeAgent(fixture, "\(library)/LaunchAgents/com.dead.updater.plist", label: "com.dead.updater", program: "/nonexistent/updater")
+        try writeAgent(fixture, "\(library)/LaunchAgents/com.alive.agent.plist", label: "com.alive.agent", program: "/bin/ls")
+
+        let scanner = AppLeftoversScanner(
+            home: fixture.url("home"),
+            installedApps: InstalledApps(bundleIDs: ["com.here.editor"])
+        )
+        let result = try await scanner.scan { _ in }
+
+        let groups = ItemGroup.groups(from: result.items)
+        #expect(groups.map(\.id) == ["com.gone", "com.dead"]) // biggest group first
+        #expect(Set(groups[0].items.map(\.name)) == [
+            "com.gone.player", "ABCDE12345.com.gone.shared", "com.gone.player.plist", "com.gone.player.savedState",
+        ])
+        #expect(groups[0].items.count == 5) // Application Support and Containers both hold "com.gone.player"
+        #expect(groups[1].items.map(\.label) == ["Launch Agent"])
+        #expect(result.items.allSatisfy { !$0.isSelected })
+        expectAllPassGuard(scanner, result)
+    }
+
+    @Test func recognizesBundleIDsInEntryNames() {
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "com.spotify.client") == "com.spotify.client")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "com.spotify.client.plist") == "com.spotify.client")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "group.com.docker.app") == "com.docker.app")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "UBF8T346G9.com.microsoft.teams") == "com.microsoft.teams")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "L82V4Y2P3C.group.com.wireguard.macos") == "com.wireguard.macos")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "243LU875E5.groups.com.apple.podcasts") == "com.apple.podcasts")
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "UBF8T346G9.Office") == nil)
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "MobileSync") == nil)
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "Google") == nil)
+        #expect(AppLeftoversScanner.bundleID(fromEntryName: "com.vendor") == nil)
+    }
+
+    @Test func installedVendorOwnsItsHelpers() {
+        let installed = InstalledApps(bundleIDs: ["com.docker.docker", "org.mozilla.firefox"])
+        #expect(installed.owns("com.docker.docker"))
+        #expect(installed.owns("com.docker.helper"))
+        #expect(installed.owns("ORG.MOZILLA.FIREFOX"))
+        #expect(!installed.owns("com.spotify.client"))
+    }
+
+    private func writeAgent(_ fixture: Fixture, _ path: String, label: String, program: String) throws {
+        let plist: [String: Any] = ["Label": label, "ProgramArguments": [program, "--run"]]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try FileManager.default.createDirectory(at: fixture.url(path).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fixture.url(path))
+    }
 }
 
 @Suite struct LargeOldFilesScannerTests {
@@ -98,7 +198,7 @@ private func expectAllPassGuard(_ scanner: some CleanupScanner, _ result: ScanRe
         let scanner = DuplicateScanner(home: fixture.url("home"), roots: [fixture.url("dups")], minimumSize: 1_000)
         let result = try await scanner.scan { _ in }
 
-        let groups = DuplicateGroup.groups(from: result.items)
+        let groups = ItemGroup.groups(from: result.items)
         #expect(groups.count == 1)
         let group = try #require(groups.first)
         #expect(group.items.count == 2)

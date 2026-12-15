@@ -55,8 +55,21 @@ final class AppModel {
 
     var isScanning: Bool { states.values.contains { $0.status == .scanning } }
     var hasResults: Bool { states.values.contains { $0.status == .finished } }
-    var totalFound: Int64 { states.values.reduce(0) { $0 + $1.totalSize } }
-    var totalSelected: Int64 { states.values.reduce(0) { $0 + $1.selectedSize } }
+    var totalFound: Int64 { uniqueSize { _ in true } }
+    var totalSelected: Int64 { uniqueSize(\.isSelected) }
+
+    /// Sums sizes across categories, counting a path once even if two categories list it
+    /// (an app's leftover cache is also System Junk; a large file can also be a duplicate).
+    private func uniqueSize(_ include: (CleanableItem) -> Bool) -> Int64 {
+        var seen = Set<String>()
+        var total: Int64 = 0
+        for state in states.values {
+            for item in state.items where include(item) && seen.insert(item.id).inserted {
+                total += item.size
+            }
+        }
+        return total
+    }
 
     // MARK: - Scanning
 
@@ -121,7 +134,7 @@ final class AppModel {
         guard var state = states[item.category],
               let index = state.items.firstIndex(where: { $0.id == item.id }) else { return }
         // Never let the user select every copy of a duplicate: one copy must stay.
-        if selected, let group = item.groupID {
+        if selected, item.category == .duplicates, let group = item.groupID {
             let keptCopies = state.items.filter { $0.groupID == group && !$0.isSelected }
             guard keptCopies.count > 1 else { return }
         }
@@ -130,7 +143,7 @@ final class AppModel {
     }
 
     func isLastKeptCopy(_ item: CleanableItem) -> Bool {
-        guard let group = item.groupID, !item.isSelected else { return false }
+        guard item.category == .duplicates, let group = item.groupID, !item.isSelected else { return false }
         return state(item.category).items.filter { $0.groupID == group && !$0.isSelected }.count <= 1
     }
 
@@ -139,11 +152,21 @@ final class AppModel {
         guard var state = states[category] else { return }
         var keptGroups = Set<String>()
         for index in state.items.indices {
-            if selected, let group = state.items[index].groupID, keptGroups.insert(group).inserted {
+            if selected, category == .duplicates, let group = state.items[index].groupID,
+               keptGroups.insert(group).inserted {
                 state.items[index].isSelected = false
             } else {
                 state.items[index].isSelected = selected
             }
+        }
+        states[category] = state
+    }
+
+    /// Select or clear one group, for example every leftover of one deleted app. Not for duplicates.
+    func setGroupSelected(_ selected: Bool, groupID: String, category: ScanCategory) {
+        guard category != .duplicates, var state = states[category] else { return }
+        for index in state.items.indices where state.items[index].groupID == groupID {
+            state.items[index].isSelected = selected
         }
         states[category] = state
     }
@@ -161,14 +184,19 @@ final class AppModel {
         let cleaner = Cleaner(guards: [category: pathGuard], logURL: Cleaner.defaultLogURL(home: home))
         let report = await Task.detached(priority: .userInitiated) { cleaner.clean(items) }.value
 
-        // The same file can appear in two categories (a large file that is also a duplicate).
-        let trashed = report.trashed.map(\.url.path)
-        for other in ScanCategory.allCases {
-            states[other]?.items.removeAll { item in
-                trashed.contains { item.url.path == $0 || item.url.path.hasPrefix($0 + "/") }
+        removeItems(atPaths: report.trashed.map(\.url.path))
+        return report
+    }
+
+    /// Drops trashed paths, and anything inside them, from every category list.
+    /// The same file can appear in two categories, and the Disk Space view trashes items too.
+    func removeItems(atPaths paths: [String]) {
+        guard !paths.isEmpty else { return }
+        for category in ScanCategory.allCases {
+            states[category]?.items.removeAll { item in
+                paths.contains { item.url.path == $0 || item.url.path.hasPrefix($0 + "/") }
             }
         }
-        return report
     }
 
     // MARK: - Settings

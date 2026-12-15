@@ -25,6 +25,33 @@ public struct DeveloperJunkScanner: CleanupScanner {
         Target(relativePath: ".gradle/caches", label: "Gradle cache", listsChildren: false),
     ]
 
+    /// A folder inside a project that its build tool recreates.
+    public struct ProjectArtifact: Sendable, Hashable {
+        public let folderName: String
+        public let label: String
+        /// The folder counts only when one of these files sits next to it, which proves it belongs
+        /// to that tool and is not a folder of yours with the same name. Empty: always counts.
+        public let markers: [String]
+    }
+
+    public static let projectArtifacts: [ProjectArtifact] = [
+        ProjectArtifact(folderName: "node_modules", label: "node_modules", markers: []),
+        ProjectArtifact(folderName: ".next", label: "Next.js build", markers: ["package.json"]),
+        ProjectArtifact(folderName: ".nuxt", label: "Nuxt build", markers: ["package.json"]),
+        ProjectArtifact(folderName: ".svelte-kit", label: "SvelteKit build", markers: ["package.json"]),
+        ProjectArtifact(folderName: ".turbo", label: "Turborepo cache", markers: ["package.json", "turbo.json"]),
+        ProjectArtifact(folderName: ".parcel-cache", label: "Parcel cache", markers: ["package.json"]),
+        ProjectArtifact(folderName: ".angular", label: "Angular cache", markers: ["angular.json"]),
+        ProjectArtifact(folderName: "target", label: "Rust build", markers: ["Cargo.toml"]),
+        ProjectArtifact(folderName: ".build", label: "SwiftPM build", markers: ["Package.swift"]),
+        ProjectArtifact(folderName: "build", label: "Flutter build", markers: ["pubspec.yaml"]),
+        ProjectArtifact(folderName: "build", label: "Gradle build", markers: ["build.gradle", "build.gradle.kts"]),
+        ProjectArtifact(folderName: ".gradle", label: "Gradle project cache",
+                        markers: ["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"]),
+        ProjectArtifact(folderName: ".dart_tool", label: "Dart tool cache", markers: ["pubspec.yaml"]),
+        ProjectArtifact(folderName: "Pods", label: "CocoaPods", markers: ["Podfile"]),
+    ]
+
     /// Cache folders in ~/Library/Caches that this scanner owns, so System Junk does not list them twice.
     public static let libraryCacheFolderNames: Set<String> = Set(
         targets
@@ -34,7 +61,7 @@ public struct DeveloperJunkScanner: CleanupScanner {
 
     public let category = ScanCategory.developerJunk
     public let home: URL
-    /// Folders searched for node_modules.
+    /// Folders searched for node_modules and other project build folders.
     public let projectRoots: [URL]
     public let maxProjectDepth: Int
 
@@ -82,12 +109,12 @@ public struct DeveloperJunkScanner: CleanupScanner {
 
         var seen = Set<String>()
         for root in projectRoots {
-            for folder in try findNodeModules(in: root, reporter: &reporter)
+            for (folder, artifact) in try findProjectArtifacts(in: root, reporter: &reporter)
             where seen.insert(PathGuard.canonicalPath(folder)).inserted {
                 let project = folder.deletingLastPathComponent().lastPathComponent
-                // Unselected by default: active projects need a reinstall afterwards.
+                // Unselected by default: an active project needs a reinstall or rebuild afterwards.
                 if let item = try makeItem(
-                    folder, label: "node_modules · \(project)", selected: false,
+                    folder, label: "\(artifact.label) · \(project)", selected: false,
                     reporter: &reporter, skipped: &skipped
                 ) {
                     items.append(item)
@@ -99,27 +126,42 @@ public struct DeveloperJunkScanner: CleanupScanner {
         return ScanResult(category: category, items: items.sorted { $0.size > $1.size }, skipped: skipped)
     }
 
-    /// Top-level node_modules folders under `root`. Does not descend into a node_modules folder it found.
-    func findNodeModules(in root: URL, reporter: inout ProgressReporter) throws -> [URL] {
+    /// The artifact rule that matches a folder, if any.
+    static func artifact(for folder: URL) -> ProjectArtifact? {
+        let name = folder.lastPathComponent
+        let parent = folder.deletingLastPathComponent()
+        return projectArtifacts.first { artifact in
+            artifact.folderName == name
+                && (artifact.markers.isEmpty || artifact.markers.contains {
+                    FileManager.default.fileExists(atPath: parent.appendingPathComponent($0).path)
+                })
+        }
+    }
+
+    /// Build and dependency folders under `root`. Does not descend into a folder it found,
+    /// into other hidden folders (such as .git), or into packages.
+    func findProjectArtifacts(in root: URL, reporter: inout ProgressReporter) throws -> [(URL, ProjectArtifact)] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            options: [.skipsPackageDescendants], // hidden folders are needed: .next, .build, .gradle
             errorHandler: { _, _ in true }
         ) else { return [] }
 
         let library = PathGuard.canonicalPath(home.appendingPathComponent("Library"))
-        var found: [URL] = []
+        var found: [(URL, ProjectArtifact)] = []
         while let url = enumerator.nextObject() as? URL {
             try reporter.fileVisited(url)
             guard let values = try? url.resourceValues(forKeys: Set(keys)),
                   values.isDirectory == true, values.isSymbolicLink != true else { continue }
-            if url.lastPathComponent == "node_modules" {
-                found.append(url)
+            let name = url.lastPathComponent
+            if let artifact = Self.artifact(for: url) {
+                found.append((url, artifact))
                 enumerator.skipDescendants()
-            } else if enumerator.level >= maxProjectDepth
-                || (url.lastPathComponent == "Library" && PathGuard.canonicalPath(url) == library) {
+            } else if name.hasPrefix(".")
+                || enumerator.level >= maxProjectDepth
+                || (name == "Library" && PathGuard.canonicalPath(url) == library) {
                 enumerator.skipDescendants()
             }
         }

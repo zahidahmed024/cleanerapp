@@ -15,6 +15,7 @@ extension CleanupScanner {
         _ url: URL,
         label: String,
         selected: Bool,
+        groupID: String? = nil,
         minimumSize: Int64 = 1,
         reporter: inout ProgressReporter,
         skipped: inout [SkippedPath]
@@ -35,6 +36,7 @@ extension CleanupScanner {
                 lastUsed: values.contentModificationDate,
                 isDirectory: isDirectory,
                 label: label,
+                groupID: groupID,
                 isSelected: selected
             )
         } catch let cancellation as CancellationError {

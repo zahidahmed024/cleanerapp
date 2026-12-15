@@ -43,8 +43,8 @@ struct CategoryHeader: View {
 struct CategoryStateView<Content: View>: View {
     let category: ScanCategory
     let state: CategoryState
+    let model: AppModel
     @ViewBuilder let content: () -> Content
-    @Environment(AppModel.self) private var model
 
     var body: some View {
         switch state.status {
@@ -120,9 +120,13 @@ struct SkippedFooter: View {
 }
 
 /// Checkbox bound to an item's selection in the model.
+///
+/// The model is passed in, not read from the environment: on macOS every Table and List cell is
+/// its own hosting view, and a reused cell can be laid out before its environment is set, which
+/// crashes an `@Environment(AppModel.self)` lookup. Row-level views must not read the environment.
 struct SelectionCheckbox: View {
     let item: CleanableItem
-    @Environment(AppModel.self) private var model
+    let model: AppModel
 
     var body: some View {
         Toggle(isOn: Binding(

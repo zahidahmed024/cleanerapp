@@ -14,20 +14,20 @@ struct CategoryListView: View {
         VStack(spacing: 0) {
             CategoryHeader(category: category, state: state, isCleaning: model.isCleaning) { confirming = true }
             Divider()
-            CategoryStateView(category: category, state: state) {
+            CategoryStateView(category: category, state: state, model: model) {
                 table(state.items.sorted(using: sortOrder))
             }
             SkippedFooter(skipped: state.skipped)
         }
         .navigationTitle(category.title)
         .toolbar { CategoryToolbar(category: category, model: model) }
-        .sheet(isPresented: $confirming) { ConfirmCleanSheet(category: category) }
+        .sheet(isPresented: $confirming) { ConfirmCleanSheet(category: category, model: model) }
     }
 
     private func table(_ items: [CleanableItem]) -> some View {
         Table(items, selection: $tableSelection, sortOrder: $sortOrder) {
             TableColumn("") { item in
-                SelectionCheckbox(item: item)
+                SelectionCheckbox(item: item, model: model)
             }
             .width(24)
 
