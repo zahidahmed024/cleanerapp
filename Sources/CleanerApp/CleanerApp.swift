@@ -35,6 +35,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when started with `swift run`: an unbundled binary otherwise gets no Dock icon or focus.
         NSApp.setActivationPolicy(.regular)
+        // A bundled .app gets its icon from Info.plist. `swift run` has no bundle,
+        // so load the icon from the source tree for development runs.
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            let projectRoot = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent() // Sources/CleanerApp
+                .deletingLastPathComponent() // Sources
+                .deletingLastPathComponent()
+            if let icon = NSImage(contentsOf: projectRoot.appendingPathComponent("Assets/AppIcon.icns")) {
+                NSApp.applicationIconImage = icon
+            }
+        }
         NSApp.activate()
     }
 

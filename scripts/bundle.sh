@@ -11,6 +11,7 @@ APP="build/CleanerApp.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/CleanerApp" "$APP/Contents/MacOS/CleanerApp"
+cp Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,6 +26,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <string>local.cleanerapp</string>
     <key>CFBundleExecutable</key>
     <string>CleanerApp</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -42,4 +45,5 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 codesign --force --sign - "$APP"
+touch "$APP" # make Finder and the Dock pick up a changed icon
 echo "Built $APP"

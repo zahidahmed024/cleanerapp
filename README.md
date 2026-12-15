@@ -1,3 +1,5 @@
+<img src="Assets/AppIcon.png" width="128" alt="Cleaner app icon">
+
 # Cleaner
 
 A native macOS app that frees disk space. It finds app caches, large files, duplicate files and developer junk, lets you review everything, and moves only what you confirm to the Trash.
@@ -344,7 +346,11 @@ Sources/
     AppModel.swift                App state: scans, selection, cleaning
     Views/                        Dashboard, category table, duplicates, confirm sheet, settings
 Tests/CleanerCoreTests/           28 tests on temporary folder trees
-scripts/bundle.sh                 Builds build/CleanerApp.app
+Assets/                           AppIcon.png (1024 px) and AppIcon.icns
+scripts/
+  bundle.sh                       Builds build/CleanerApp.app with the icon
+  render-icon.swift               Draws the app icon with CoreGraphics
+  make-icon.sh                    Regenerates Assets/AppIcon.png and AppIcon.icns
 ```
 
 ---
@@ -360,6 +366,17 @@ scripts/bundle.sh                 Builds build/CleanerApp.app
 3. Return the new scanner from `ScanSettings.scanner(for:home:)`.
 4. Give it a tint color in `Sources/CleanerApp/Formatting.swift`.
 5. Add a test that runs the scanner on a `Fixture` tree, and check that every item it returns passes its own `pathGuard`.
+
+### Change the app icon
+
+The icon is drawn in code in `scripts/render-icon.swift` (colors, sparkle sizes and positions). After you edit it, run:
+
+```bash
+./scripts/make-icon.sh   # writes Assets/AppIcon.png and Assets/AppIcon.icns
+./scripts/bundle.sh      # puts the new icon in build/CleanerApp.app
+```
+
+If the Dock still shows the old icon, quit the app and run `killall Dock`.
 
 ### Try a cleaner without touching files
 
@@ -395,5 +412,4 @@ print("\(report.trashed.count) items would move, \(report.failures.count) refuse
 - Disk space is freed only when you empty the Trash. The app does not empty it for you.
 - Stopping a scan keeps finished categories, but the stopped categories show no partial results.
 - Not sandboxed, so the app cannot be published on the Mac App Store as is.
-- Has no app icon yet.
 - Simulator devices themselves (`CoreSimulator/Devices`) are not cleaned. Use `xcrun simctl delete unavailable` for those.
